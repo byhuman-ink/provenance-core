@@ -10,7 +10,7 @@ import type {
   Verdict,
 } from "./types";
 
-export type ChangeHint = "typed" | "pasted" | "undo" | "redo" | "unknown";
+export type ChangeHint = "typed" | "pasted" | "moved" | "undo" | "redo" | "unknown";
 
 export interface TrackerSnapshot {
   text: string;
@@ -73,6 +73,9 @@ export class ProvenanceTracker {
         this.sessionStats.typedChars += insertedLength;
         if (canLog)
           this.events.push({ kind: "type", t, chars: insertedLength });
+      } else if (hint === "moved") {
+        if (canLog)
+          this.events.push({ kind: "move", t, chars: insertedLength });
       } else if (hint === "undo") {
         this.sessionStats.undoEvents += 1;
         if (canLog)
@@ -148,7 +151,7 @@ function diffSpan(oldText: string, newText: string) {
 }
 
 function kindForHint(hint: ChangeHint): ProvenanceKind {
-  if (hint === "typed") return "typed";
+  if (hint === "typed" || hint === "moved") return "typed";
   if (hint === "pasted") return "pasted";
   return "unknown";
 }

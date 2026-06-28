@@ -6,7 +6,12 @@
   "repository": "github:byhuman-ink/provenance-core",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "src", "LICENSE", "README.md"],
+  "files": [
+    "dist",
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",
@@ -14,7 +19,7 @@
     "test": "tsc -p tsconfig.test.json && node --test .tmp-test/*.test.js"
   },
   "devDependencies": {
-    "@types/node": "^20.11.30",
+    "@types/node": "^20.19.43",
     "typescript": "^5.4.5"
   }
 }

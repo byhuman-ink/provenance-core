@@ -21,6 +21,26 @@ test("deleted pasted text remains in session stats but not final text stats", ()
   assert.equal(snapshot.verdict, "Mostly typed");
 });
 
+test("moving typed text logs move event and keeps typed kind without double-counting stats", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+
+  tracker.applyChange("hello world", "typed", 1_100);
+  // cut "hello " (positions 0-5)
+  tracker.applyChange("world", "unknown", 1_200);
+  // paste "hello " back at end as a move
+  tracker.applyChange("world hello ", "moved", 1_300);
+
+  const snapshot = tracker.snapshot(1_400);
+
+  assert.equal(snapshot.sessionStats.typedChars, "hello world".length);
+  assert.equal(snapshot.sessionStats.pastedChars, 0);
+  assert.equal(snapshot.sessionStats.pasteEvents, 0);
+  assert.equal(snapshot.finalTextStats.typedChars, "world hello ".length);
+  assert.equal(snapshot.finalTextStats.pastedChars, 0);
+  assert.ok(snapshot.events.some((e) => e.kind === "move"));
+  assert.equal(snapshot.verdict, "Mostly typed");
+});
+
 test("unknown final text dilutes typing ratio", () => {
   const tracker = new ProvenanceTracker("imported", 1_000);
 

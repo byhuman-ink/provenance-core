@@ -2,7 +2,7 @@ export type Verdict = "Mostly typed" | "Mixed" | "Mostly pasted" | "Unverified";
 
 export type ProvenanceKind = "typed" | "pasted" | "unknown";
 
-export type InputEventKind = "type" | "paste" | "delete" | "undo" | "redo";
+export type InputEventKind = "type" | "paste" | "move" | "delete" | "undo" | "redo";
 
 export interface InputEvent {
   kind: InputEventKind;
