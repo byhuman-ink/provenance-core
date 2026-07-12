@@ -3,56 +3,138 @@ import test from "node:test";
 import { LARGE_PASTE_THRESHOLD } from "./constants";
 import { ProvenanceTracker } from "./tracker";
 
-test("deleted pasted text remains in session stats but not final text stats", () => {
+test("typing inserts typed chars and logs type events", () => {
   const tracker = new ProvenanceTracker("", 1_000);
-  const pasted = "x".repeat(LARGE_PASTE_THRESHOLD);
-
-  tracker.applyChange(pasted, "pasted", 1_100);
-  tracker.applyChange("", "unknown", 1_200);
-  tracker.applyChange("typed by hand", "typed", 1_300);
-
-  const snapshot = tracker.snapshot(1_400);
-
-  assert.equal(snapshot.sessionStats.pastedChars, LARGE_PASTE_THRESHOLD);
-  assert.equal(snapshot.sessionStats.largePasteEvents, 1);
-  assert.equal(snapshot.finalTextStats.pastedChars, 0);
-  assert.equal(snapshot.finalTextStats.typedChars, "typed by hand".length);
-  assert.equal(snapshot.summary.hasLargePaste, false);
-  assert.equal(snapshot.verdict, "Mostly typed");
-});
-
-test("moving typed text logs move event and keeps typed kind without double-counting stats", () => {
-  const tracker = new ProvenanceTracker("", 1_000);
-
-  tracker.applyChange("hello world", "typed", 1_100);
-  // cut "hello " (positions 0-5)
-  tracker.applyChange("world", "unknown", 1_200);
-  // paste "hello " back at end as a move
-  tracker.applyChange("world hello ", "moved", 1_300);
-
-  const snapshot = tracker.snapshot(1_400);
-
-  assert.equal(snapshot.sessionStats.typedChars, "hello world".length);
-  assert.equal(snapshot.sessionStats.pastedChars, 0);
-  assert.equal(snapshot.sessionStats.pasteEvents, 0);
-  assert.equal(snapshot.finalTextStats.typedChars, "world hello ".length);
-  assert.equal(snapshot.finalTextStats.pastedChars, 0);
-  assert.ok(snapshot.events.some((e) => e.kind === "move"));
-  assert.equal(snapshot.verdict, "Mostly typed");
-});
-
-test("unknown final text dilutes typing ratio", () => {
-  const tracker = new ProvenanceTracker("imported", 1_000);
-
-  tracker.applyChange("imported plus typed", "typed", 1_100);
-
-  const snapshot = tracker.snapshot(1_200);
-
-  assert.equal(snapshot.finalTextStats.unknownChars, "imported".length);
-  assert.equal(snapshot.finalTextStats.typedChars, " plus typed".length);
-  assert.equal(
-    snapshot.finalTextStats.typingRatio,
-    " plus typed".length / "imported plus typed".length,
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "hi", targetStart: 0, targetEnd: 0 },
+    1_100,
   );
-  assert.equal(snapshot.verdict, "Mixed");
+  const snap = tracker.snapshot(1_200);
+  assert.equal(snap.text, "hi");
+  assert.deepEqual(snap.kinds, ["typed", "typed"]);
+  assert.equal(snap.sessionStats.typedChars, 2);
+  assert.deepEqual(
+    snap.events.map((e) => e.kind),
+    ["type"],
+  );
+});
+
+test("independent ops at different positions never fabricate deletes", () => {
+  // v1 regression: two changes in one mutation batch collapsed into a
+  // single span diff => phantom delete. v2 receives them as separate ops.
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "hello world", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "X", targetStart: 0, targetEnd: 0 },
+    1_200,
+  );
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "Y", targetStart: 12, targetEnd: 12 },
+    1_300,
+  );
+  const snap = tracker.snapshot(1_400);
+  assert.equal(snap.text, "Xhello worldY");
+  assert.equal(snap.sessionStats.deleteEvents, 0);
+  assert.equal(snap.sessionStats.typedChars, 13);
+});
+
+test("deletion updates delete stats and logs a delete event", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "abcdef", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.applyInput(
+    { inputType: "deleteContentBackward", insertedText: "", targetStart: 3, targetEnd: 6 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.text, "abc");
+  assert.equal(snap.sessionStats.deleteEvents, 1);
+  assert.equal(snap.sessionStats.deletedChars, 3);
+  assert.ok(snap.events.some((e) => e.kind === "delete" && e.chars === 3));
+});
+
+test("selection replace = delete + typed insert in one op", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "hello world", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "X", targetStart: 0, targetEnd: 5 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.text, "X world");
+  assert.equal(snap.sessionStats.deletedChars, 5);
+  assert.equal(snap.sessionStats.typedChars, 12);
+});
+
+test("paste is pasted; large paste flagged", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  const big = "x".repeat(LARGE_PASTE_THRESHOLD);
+  tracker.applyInput(
+    { inputType: "insertFromPaste", insertedText: big, targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  const snap = tracker.snapshot(1_200);
+  assert.equal(snap.sessionStats.pastedChars, LARGE_PASTE_THRESHOLD);
+  assert.equal(snap.sessionStats.largePasteEvents, 1);
+  assert.equal(snap.summary.hasLargePaste, true);
+  assert.equal(snap.verdict, "Mostly pasted");
+});
+
+test("unrecognized insert inputType is pasted, never typed (conservative)", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertMystery", insertedText: "abc", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  const snap = tracker.snapshot(1_200);
+  assert.deepEqual(snap.kinds, ["pasted", "pasted", "pasted"]);
+  assert.equal(snap.sessionStats.typedChars, 0);
+});
+
+test("undo/redo insertions are unknown kind and log undo/redo events", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "historyUndo", insertedText: "back", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.applyInput(
+    { inputType: "historyRedo", insertedText: "fwd", targetStart: 4, targetEnd: 4 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.deepEqual(snap.kinds.slice(0, 4), ["unknown", "unknown", "unknown", "unknown"]);
+  assert.equal(snap.sessionStats.undoEvents, 1);
+  assert.equal(snap.sessionStats.redoEvents, 1);
+  // undo/redo deletions must not log delete events (matches v1)
+  tracker.applyInput(
+    { inputType: "historyUndo", insertedText: "", targetStart: 0, targetEnd: 2 },
+    1_400,
+  );
+  const snap2 = tracker.snapshot(1_500);
+  assert.equal(snap2.events.filter((e) => e.kind === "delete").length, 0);
+  assert.equal(snap2.sessionStats.deletedChars, 2);
+});
+
+test("offsets are clamped to the current text bounds", () => {
+  const tracker = new ProvenanceTracker("abc", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "!", targetStart: 99, targetEnd: 120 },
+    1_100,
+  );
+  const snap = tracker.snapshot(1_200);
+  assert.equal(snap.text, "abc!");
+});
+
+test("initial text is unknown kind", () => {
+  const tracker = new ProvenanceTracker("seed", 1_000);
+  const snap = tracker.snapshot(1_100);
+  assert.deepEqual(snap.kinds, ["unknown", "unknown", "unknown", "unknown"]);
 });
