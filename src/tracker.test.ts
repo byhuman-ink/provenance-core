@@ -56,3 +56,13 @@ test("unknown final text dilutes typing ratio", () => {
   );
   assert.equal(snapshot.verdict, "Mixed");
 });
+
+test("event log never exceeds its hard cap when one change emits two events", () => {
+  const tracker = new ProvenanceTracker("", 0);
+
+  for (let i = 0; i < 30_000; i += 1) {
+    tracker.applyChange(i % 2 === 0 ? "a" : "b", "typed", i);
+  }
+
+  assert.equal(tracker.snapshot(30_000).events.length, 50_000);
+});
