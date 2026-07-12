@@ -76,3 +76,11 @@ export function hasLargePastedRun(
 
   return false;
 }
+
+/** Strip region kinds (stamp, quoted) so verdict math only sees the
+ *  characters the author is accountable for. */
+export function authoredKinds(
+  kinds: readonly ProvenanceKind[],
+): ProvenanceKind[] {
+  return kinds.filter((kind) => kind !== "stamp" && kind !== "quoted");
+}
