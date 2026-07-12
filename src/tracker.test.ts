@@ -138,3 +138,90 @@ test("initial text is unknown kind", () => {
   const snap = tracker.snapshot(1_100);
   assert.deepEqual(snap.kinds, ["unknown", "unknown", "unknown", "unknown"]);
 });
+
+test("copy+paste of own fully-typed text is a move: typed kind, no typedChars credit", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "hello world", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.recordClipboard(0, 5); // copy "hello"
+  tracker.applyInput(
+    { inputType: "insertFromPaste", insertedText: "hello", targetStart: 11, targetEnd: 11 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.text, "hello worldhello");
+  assert.equal(snap.sessionStats.typedChars, 11); // no credit for the duplicate
+  assert.equal(snap.sessionStats.pastedChars, 0);
+  assert.equal(snap.sessionStats.pasteEvents, 0);
+  assert.ok(snap.events.some((e) => e.kind === "move"));
+  assert.ok(snap.kinds.slice(11).every((k) => k === "typed"));
+});
+
+test("cut+paste of own typed text is a move (ledger covers cut too)", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "hello world", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.recordClipboard(0, 6); // "hello "
+  tracker.applyInput(
+    { inputType: "deleteByCut", insertedText: "", targetStart: 0, targetEnd: 6 },
+    1_200,
+  );
+  tracker.applyInput(
+    { inputType: "insertFromPaste", insertedText: "hello ", targetStart: 5, targetEnd: 5 },
+    1_300,
+  );
+  const snap = tracker.snapshot(1_400);
+  assert.equal(snap.text, "worldhello ");
+  assert.equal(snap.sessionStats.pastedChars, 0);
+  assert.ok(snap.events.some((e) => e.kind === "move"));
+});
+
+test("paste matching a mixed-kind clip is pasted (not all typed)", () => {
+  const tracker = new ProvenanceTracker("seed", 1_000); // seed = unknown
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "typed", targetStart: 4, targetEnd: 4 },
+    1_100,
+  );
+  tracker.recordClipboard(0, 9); // "seedtyped" — unknown+typed mix
+  tracker.applyInput(
+    { inputType: "insertFromPaste", insertedText: "seedtyped", targetStart: 9, targetEnd: 9 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.sessionStats.pastedChars, 9);
+});
+
+test("paste not matching any clip is pasted", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "abc", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.recordClipboard(0, 3);
+  tracker.applyInput(
+    { inputType: "insertFromPaste", insertedText: "external", targetStart: 3, targetEnd: 3 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.sessionStats.pastedChars, 8);
+});
+
+test("ledger is capped at 5 entries (oldest evicted)", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "abcdef", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  for (let i = 0; i < 6; i += 1) tracker.recordClipboard(i, i + 1); // "a".."f"
+  // "a" (first clip) has been evicted
+  tracker.applyInput(
+    { inputType: "insertFromPaste", insertedText: "a", targetStart: 6, targetEnd: 6 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.sessionStats.pastedChars, 1);
+});
