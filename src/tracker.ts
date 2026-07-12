@@ -59,7 +59,9 @@ export class ProvenanceTracker {
 
     const t = now - this.startedAt;
 
-    const canLog = this.events.length < EVENT_LOG_LIMIT;
+    const log = (event: InputEvent) => {
+      if (this.events.length < EVENT_LOG_LIMIT) this.events.push(event);
+    };
 
     if (insertedLength > 0) {
       if (hint === "pasted") {
@@ -67,23 +69,18 @@ export class ProvenanceTracker {
         this.sessionStats.pastedChars += insertedLength;
         this.sessionStats.pasteEvents += 1;
         if (large) this.sessionStats.largePasteEvents += 1;
-        if (canLog)
-          this.events.push({ kind: "paste", t, chars: insertedLength, large });
+        log({ kind: "paste", t, chars: insertedLength, large });
       } else if (hint === "typed") {
         this.sessionStats.typedChars += insertedLength;
-        if (canLog)
-          this.events.push({ kind: "type", t, chars: insertedLength });
+        log({ kind: "type", t, chars: insertedLength });
       } else if (hint === "moved") {
-        if (canLog)
-          this.events.push({ kind: "move", t, chars: insertedLength });
+        log({ kind: "move", t, chars: insertedLength });
       } else if (hint === "undo") {
         this.sessionStats.undoEvents += 1;
-        if (canLog)
-          this.events.push({ kind: "undo", t, chars: insertedLength });
+        log({ kind: "undo", t, chars: insertedLength });
       } else if (hint === "redo") {
         this.sessionStats.redoEvents += 1;
-        if (canLog)
-          this.events.push({ kind: "redo", t, chars: insertedLength });
+        log({ kind: "redo", t, chars: insertedLength });
       }
     }
 
@@ -91,8 +88,7 @@ export class ProvenanceTracker {
       this.sessionStats.deleteEvents += 1;
       this.sessionStats.deletedChars += removedLength;
       if (hint !== "undo" && hint !== "redo") {
-        if (canLog)
-          this.events.push({ kind: "delete", t, chars: removedLength });
+        log({ kind: "delete", t, chars: removedLength });
       }
     }
 
