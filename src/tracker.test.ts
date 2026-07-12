@@ -225,3 +225,72 @@ test("ledger is capped at 5 entries (oldest evicted)", () => {
   const snap = tracker.snapshot(1_300);
   assert.equal(snap.sessionStats.pastedChars, 1);
 });
+
+test("stamp region: chars are stamp kind, excluded from verdict denominator", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "my tweet", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.insertRegion(8, "\nverified · byhuman[.]ink/c/ABC234", "stamp", 1_200);
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.text, "my tweet\nverified · byhuman[.]ink/c/ABC234");
+  assert.ok(snap.kinds.slice(8).every((k) => k === "stamp"));
+  assert.equal(snap.finalTextStats.totalChars, 8); // authored only
+  assert.equal(snap.verdict, "Mostly typed");
+  assert.equal(snap.sessionStats.typedChars, 8); // stamp granted no credit
+});
+
+test("REGRESSION: partial stamp delete never counts the remnant as typed", () => {
+  // v1 bug: breaking the exact-match strip leaked ~30 stamp chars as typed.
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "my tweet", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  const stamp = "\nverified · byhuman[.]ink/c/ABC234";
+  tracker.insertRegion(8, stamp, "stamp", 1_200);
+  // user backspaces the last 4 chars of the stamp
+  const total = 8 + stamp.length;
+  tracker.applyInput(
+    { inputType: "deleteContentBackward", insertedText: "", targetStart: total - 4, targetEnd: total },
+    1_300,
+  );
+  const snap = tracker.snapshot(1_400);
+  assert.equal(snap.sessionStats.typedChars, 8); // unchanged
+  assert.ok(snap.kinds.slice(8).every((k) => k === "stamp")); // remnant still stamp
+  assert.equal(snap.finalTextStats.totalChars, 8);
+});
+
+test("typing between stamp chars stays typed; stamp chars stay stamp", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.insertRegion(0, "STAMP", "stamp", 1_100);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "hi", targetStart: 2, targetEnd: 2 },
+    1_200,
+  );
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.text, "SThiAMP");
+  assert.deepEqual(snap.kinds, ["stamp", "stamp", "typed", "typed", "stamp", "stamp", "stamp"]);
+});
+
+test("quoted region: marked span excluded from verdict; quoted growth uncounted", () => {
+  const body = "my reply\n> old quoted thread";
+  const tracker = new ProvenanceTracker(body, 1_000);
+  tracker.markRegion(9, body.length, "quoted");
+  // Gmail lazily expands the quote — caller tags the op as quoted
+  tracker.applyInput(
+    {
+      inputType: "insertMystery",
+      insertedText: " more quote",
+      targetStart: body.length,
+      targetEnd: body.length,
+      region: "quoted",
+    },
+    1_100,
+  );
+  const snap = tracker.snapshot(1_200);
+  assert.ok(snap.kinds.slice(9).every((k) => k === "quoted"));
+  assert.equal(snap.sessionStats.pastedChars, 0);
+  assert.equal(snap.finalTextStats.totalChars, 9); // "my reply\n" (unknown seed)
+});
