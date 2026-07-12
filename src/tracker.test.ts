@@ -294,3 +294,46 @@ test("quoted region: marked span excluded from verdict; quoted growth uncounted"
   assert.equal(snap.sessionStats.pastedChars, 0);
   assert.equal(snap.finalTextStats.totalChars, 9); // "my reply\n" (unknown seed)
 });
+
+test("reconcile no-ops when DOM matches", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "abc", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.reconcile("abc", 1_200);
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.events.filter((e) => e.kind === "reconcile").length, 0);
+});
+
+test("reconcile repairs divergence as unknown, never typed, and logs the event", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "hello world", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  // framework re-render rewrote the middle
+  tracker.reconcile("hello brave world", 1_200);
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.text, "hello brave world");
+  assert.equal(snap.sessionStats.typedChars, 11); // unchanged
+  const reconciles = snap.events.filter((e) => e.kind === "reconcile");
+  assert.equal(reconciles.length, 1);
+  assert.equal(reconciles[0].chars, "brave ".length);
+  assert.equal(
+    snap.kinds.filter((k) => k === "unknown").length,
+    "brave ".length,
+  );
+});
+
+test("reconcile shrinking text preserves surrounding kinds", () => {
+  const tracker = new ProvenanceTracker("", 1_000);
+  tracker.applyInput(
+    { inputType: "insertText", insertedText: "abcdef", targetStart: 0, targetEnd: 0 },
+    1_100,
+  );
+  tracker.reconcile("abef", 1_200);
+  const snap = tracker.snapshot(1_300);
+  assert.equal(snap.text, "abef");
+  assert.deepEqual(snap.kinds, ["typed", "typed", "typed", "typed"]);
+});
