@@ -337,3 +337,22 @@ test("reconcile shrinking text preserves surrounding kinds", () => {
   assert.equal(snap.text, "abef");
   assert.deepEqual(snap.kinds, ["typed", "typed", "typed", "typed"]);
 });
+
+test("event log never exceeds its hard cap when one op emits two events", () => {
+  const tracker = new ProvenanceTracker("a", 0);
+
+  // Each op replaces the single char: one delete + one type event per op.
+  for (let i = 0; i < 30_000; i += 1) {
+    tracker.applyInput(
+      {
+        inputType: "insertText",
+        insertedText: i % 2 === 0 ? "b" : "a",
+        targetStart: 0,
+        targetEnd: 1,
+      },
+      i,
+    );
+  }
+
+  assert.equal(tracker.snapshot(30_000).events.length, 50_000);
+});

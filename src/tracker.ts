@@ -71,7 +71,11 @@ export class ProvenanceTracker {
     const inserted = op.insertedText;
     const attribution = attributeInsertion(op.inputType);
     const t = now - this.startedAt;
-    const canLog = this.events.length < EVENT_LOG_LIMIT;
+    // Re-check the cap per event: one op can emit two events (delete + insert),
+    // and a single up-front check would let the log overshoot the limit.
+    const log = (event: InputEvent) => {
+      if (this.events.length < EVENT_LOG_LIMIT) this.events.push(event);
+    };
 
     let insertKind: ProvenanceKind;
     let isMove = false;
@@ -96,30 +100,29 @@ export class ProvenanceTracker {
     if (inserted.length > 0 && op.region !== "quoted") {
       if (attribution === "typed") {
         this.sessionStats.typedChars += inserted.length;
-        if (canLog) this.events.push({ kind: "type", t, chars: inserted.length });
+        log({ kind: "type", t, chars: inserted.length });
       } else if (attribution === "undo") {
         this.sessionStats.undoEvents += 1;
-        if (canLog) this.events.push({ kind: "undo", t, chars: inserted.length });
+        log({ kind: "undo", t, chars: inserted.length });
       } else if (attribution === "redo") {
         this.sessionStats.redoEvents += 1;
-        if (canLog) this.events.push({ kind: "redo", t, chars: inserted.length });
+        log({ kind: "redo", t, chars: inserted.length });
       } else if (isMove) {
-        if (canLog) this.events.push({ kind: "move", t, chars: inserted.length });
+        log({ kind: "move", t, chars: inserted.length });
       } else {
         const large = inserted.length >= LARGE_PASTE_THRESHOLD;
         this.sessionStats.pastedChars += inserted.length;
         this.sessionStats.pasteEvents += 1;
         if (large) this.sessionStats.largePasteEvents += 1;
-        if (canLog)
-          this.events.push({ kind: "paste", t, chars: inserted.length, large });
+        log({ kind: "paste", t, chars: inserted.length, large });
       }
     }
 
     if (removedLength > 0) {
       this.sessionStats.deleteEvents += 1;
       this.sessionStats.deletedChars += removedLength;
-      if (attribution !== "undo" && attribution !== "redo" && canLog) {
-        this.events.push({ kind: "delete", t, chars: removedLength });
+      if (attribution !== "undo" && attribution !== "redo") {
+        log({ kind: "delete", t, chars: removedLength });
       }
     }
 
