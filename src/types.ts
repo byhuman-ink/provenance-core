@@ -1,8 +1,15 @@
 export type Verdict = "Mostly typed" | "Mixed" | "Mostly pasted" | "Unverified";
 
-export type ProvenanceKind = "typed" | "pasted" | "unknown";
+export type ProvenanceKind = "typed" | "pasted" | "unknown" | "stamp" | "quoted";
 
-export type InputEventKind = "type" | "paste" | "move" | "delete" | "undo" | "redo";
+export type InputEventKind =
+  | "type"
+  | "paste"
+  | "move"
+  | "delete"
+  | "undo"
+  | "redo"
+  | "reconcile";
 
 export interface InputEvent {
   kind: InputEventKind;
@@ -54,4 +61,21 @@ export interface Receipt {
   summary: ProvenanceSummary;
   verdict: Verdict;
   signature: string;
+}
+
+/** A semantic edit operation derived from a `beforeinput` event.
+ *  Offsets are plain-text indices into the tracker's current text
+ *  (the caller has already normalized zero-width chars). */
+export interface InputOp {
+  /** Raw `InputEvent.inputType` (e.g. "insertText", "insertFromPaste"). */
+  inputType: string;
+  /** Text being inserted; "" for pure deletions. */
+  insertedText: string;
+  /** Start of the range being replaced/deleted. */
+  targetStart: number;
+  /** End (exclusive) of the range being replaced/deleted; === targetStart for pure insertions. */
+  targetEnd: number;
+  /** Set by the caller when the op happens inside a quoted region
+   *  (e.g. Gmail lazily expanding the quoted thread). */
+  region?: "quoted";
 }

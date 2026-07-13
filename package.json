@@ -1,6 +1,6 @@
 {
   "name": "@byhuman/provenance-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pure-TypeScript provenance domain logic for ByHuman — input tracker, verdict classifier, and signed-receipt builder. Zero React/Node/browser dependencies.",
   "license": "MIT",
   "repository": "github:byhuman-ink/provenance-core",
